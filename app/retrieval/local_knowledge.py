@@ -132,4 +132,3 @@ class LocalKnowledgePipeline:
 
     def shutdown(self, wait: bool = True) -> None:
         pass
-

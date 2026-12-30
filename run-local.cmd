@@ -10,4 +10,3 @@ echo MANDO local guide: http://127.0.0.1:8000
 echo Keep this window open. Press Ctrl+C to stop.
 "%PYTHON%" -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --limit-concurrency 16
 if errorlevel 1 pause
-

@@ -32,4 +32,3 @@ def test_full_mode_index_startup_and_cited_answer(monkeypatch, tmp_path):
         assert not data["guardrail"]["refused"], data
         assert data["guardrail"]["grounded"] and data["answer_origin"] == "corpus"
         assert data["sources"] and "corporation" in data["answer"].lower()
-

@@ -64,4 +64,3 @@ class RequestLimits:
             return {"type": "http.request", "body": bytes(body), "more_body": False}
 
         await self.app(scope, replay, secured_send)
-

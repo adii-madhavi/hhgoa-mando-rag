@@ -28,6 +28,7 @@
   unsupported current population question was refused.
 - Fresh virtual environment installed just local dependencies; release/API/UI
   contract tests passed, and pip check found no broken requirements.
+- Final complete suite: **439 passed** (actual E5 model; 2 dependency/fixture deprecation warnings).
 - The publicly downloadable multilingual-e5-small model ran the original
   pipeline, guardrail, retrieval and voice-mock tests. A separate full-mode
   startup smoke test used an actual embedding index with a synthetic
@@ -58,5 +59,3 @@ mode, follow the README's corpus/index commands and set MANDO_MODE=full.
 - No public hosting, GitHub push, or account/credential changes were made.
   Review the documented public deployment requirements before exposing the
   service, especially authentication and rate limits for provider calls.
-
-
