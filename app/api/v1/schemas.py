@@ -88,7 +88,7 @@ class TextQueryRequest(BaseModel):
         default="auto",
         description="One of en, hi, mr, kok, or 'auto' to detect.")
     session_id: str | None = Field(
-        default=None,
+        default=None, max_length=128,
         description="Opaque client-supplied id. The API is STATELESS -- this "
                     "is not looked up server-side. The frontend owns "
                     "conversation history and must resend it via future "

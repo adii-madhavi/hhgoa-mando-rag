@@ -108,14 +108,14 @@ class RefusalReason(str, Enum):
 
 class Turn(BaseModel):
     """One exchange of session memory. Short-term only, never persisted."""
-    query: str
-    answer: str
+    query: str = Field(max_length=2000)
+    answer: str = Field(max_length=8000)
     lang: Lang
 
 
 class RAGRequest(BaseModel):
-    audio_base64: str | None = None
-    text: str | None = None            # bypasses STT; used by benchmarks/tests
+    audio_base64: str | None = Field(default=None, max_length=13_981_016)
+    text: str | None = Field(default=None, max_length=2000)            # bypasses STT; used by benchmarks/tests
     language: str = "auto"
     character: str = "mando"
     voice: str = "male"

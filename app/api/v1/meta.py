@@ -52,11 +52,12 @@ def config() -> ConfigResponse:
         # bulbul:v3 has no kok-IN (app.schemas.SARVAM_TTS_LANG); never claim a
         # voice for a language TTS cannot actually produce.
         available_voices=["male", "female"] if has_tts else [],
-        streaming_supported=has_llm,
+        streaming_supported=pipeline is not None,
         feature_flags={
             "llm_generation": has_llm,
             "speech_to_text": has_stt,
             "text_to_speech": has_tts,
             "answerability_judge": has_judge,
+            "local_knowledge": bool(pipeline and getattr(pipeline, "local_knowledge", False)),
         },
     )

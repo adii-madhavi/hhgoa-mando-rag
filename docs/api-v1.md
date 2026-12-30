@@ -342,3 +342,14 @@ API revision. This is a deliberate simplicity choice, not an oversight — see
   `SARVAM_API_KEY`).
 - **Server-side session/context.**
 - **Production CORS configuration** — currently wide open for development.
+
+## 1.0 release capabilities
+
+The existing public v1 fields remain unchanged. GET /api/config includes
+`feature_flags.local_knowledge` to identify the offline lexical mode and
+`streaming_supported` reflects the available completed-answer SSE contract.
+GET /ready returns 503 when an explicitly selected research index cannot load.
+Text request bodies are limited to 32 KiB, audio files to 10 MiB, total other
+request bodies to 15 MiB, and session IDs to 128 characters. Local mode has no
+backend microphone provider; configure the full pipeline for STT/TTS.
+Static Hindi and Marathi source translations are not independent evidence.

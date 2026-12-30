@@ -13,9 +13,9 @@ one to a stage that can still refuse.
 Prompt injection specifically
 -----------------------------
 Injection reaches us through a *transcript* -- someone speaking instructions at
-the microphone. It cannot arrive through the retrieved passages in the usual
-way, because our corpus is a fixed MS MARCO snapshot we control. So we check
-the transcript only, and we check it in all three languages: an English-only
+the microphone. A fixed corpus can still contain untrusted instructions, so the pipeline also
+filters suspicious retrieved passages before generation. We check transcripts
+in all three languages: an English-only
 pattern list would leave Hindi and Marathi injection unguarded, which is the
 kind of gap that looks like working security until someone tries it.
 """
@@ -89,6 +89,10 @@ _WORD = regex.compile(r"[\p{L}\p{N}\p{M}]+")
 
 # Sarvam returns these for silence / undecodable audio.
 _STT_NULL = {"", "...", "null", "none", "<unk>", "[inaudible]", "n/a"}
+
+
+def contains_prompt_injection(text: str) -> bool:
+    return any(rx.search(text) for rx in _INJECTION_RX)
 
 
 def check_input(text: str | None) -> GuardResult:

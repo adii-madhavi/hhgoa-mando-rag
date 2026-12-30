@@ -36,7 +36,7 @@ def load_index(index_dir: str = "data/index", build_bm25: bool = True,
     if not os.path.exists(manifest_path):
         raise FileNotFoundError(
             f"no index at {index_dir}. Build one first:\n"
-            f"  python ingestion/index.py --strategy semantic --model e5-small")
+            f"  python ingestion/index.py --strategy fixed --model e5-small")
     with open(manifest_path, encoding="utf-8") as fh:
         manifest = json.load(fh)
 

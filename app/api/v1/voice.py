@@ -15,6 +15,8 @@ it applies identically here.
 from __future__ import annotations
 
 import base64
+from starlette.concurrency import run_in_threadpool
+from app.api.limits import MAX_AUDIO_BYTES
 
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
@@ -36,7 +38,7 @@ def _pipeline():
     if pipeline is None:
         raise HTTPException(
             status_code=503,
-            detail=f"index not loaded: {STATE.get('error') or 'unknown'}")
+            detail="Evidence service unavailable")
     return pipeline
 
 
@@ -94,12 +96,19 @@ async def voice_query(
             detail=f"answer_mode must be one of {PUBLIC_ANSWER_MODES}, "
                    f"got {answer_mode!r}")
 
-    raw = await audio.read()
+    try:
+        raw = await audio.read(MAX_AUDIO_BYTES + 1)
+    finally:
+        await audio.close()
+    if len(raw) > MAX_AUDIO_BYTES:
+        raise HTTPException(status_code=413, detail="Audio exceeds 10 MiB")
+    if session_id is not None and len(session_id) > 128:
+        raise HTTPException(status_code=422, detail="Session ID exceeds 128 characters")
     if not raw:
         raise HTTPException(status_code=422, detail="empty audio upload")
 
     pipeline = _pipeline()
-    internal = pipeline.run(RAGRequest(
+    internal = await run_in_threadpool(pipeline.run, RAGRequest(
         audio_base64=base64.b64encode(raw).decode("ascii"),
         language=language, voice=voice, want_audio=want_audio,
         answer_mode=answer_mode))
@@ -108,9 +117,9 @@ async def voice_query(
             "voice", answer_mode, internal.latency.end_to_end_ms)
     else:
         runtime = RUNTIME_LATENCIES.snapshot("voice", answer_mode)
-    payload = to_voice_response(internal, session_id, runtime=runtime)
-
     accept = request.headers.get("accept", "")
+    payload = to_voice_response(internal, session_id,
+                                streamed="text/event-stream" in accept, runtime=runtime)
     if "text/event-stream" in accept:
         return StreamingResponse(_stream_body(payload),
                                  media_type="text/event-stream")

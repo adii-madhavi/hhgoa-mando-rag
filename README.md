@@ -14,6 +14,69 @@ over `ai4bharat/MSMARCO-XI`, with a real orchestration harness, three layers of
 guardrails, and latency instrumented per stage — **137 ms P50 across 360
 measured retrieval/RAG-core requests (LLM generation and voice excluded)**.
 
+## Release quick start — no API key, no model download
+
+MANDO 1.0 includes a lightweight, fully usable **local Goa knowledge mode**.
+It returns source-attributed text from 41 curated passages, with static
+Hindi and Marathi translations of the checked-in English evidence. Exact
+topic and supported question matching is intentionally conservative; it
+refuses unknown/ambiguous questions and does not retrieve live facts.
+This is lexical evidence lookup, **not the benchmarked embedding pipeline**.
+The translations are not independently reviewed; source links point to the
+existing English evidence. Local mode does not claim Konkani coverage.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements-local.txt
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --limit-concurrency 16
+```
+
+Windows: after setup, double-click `run-local.cmd` to start the guide. On Linux/macOS use `source .venv/bin/activate`. Open
+<http://127.0.0.1:8000>. The UI identifies local mode and disables microphone
+upload; Listen uses a matching installed local browser speech voice when available.
+Try these real supported questions or choose the Explore cards:
+
+- What is the capital of Goa?
+- गोवा की राजधानी क्या है?
+- गोव्याची राजधानी काय आहे?
+- What is Shigmo?
+- What is the current population of Panaji? (refused: evidence does not answer)
+
+A default fresh checkout automatically uses local mode. To explicitly use it,
+set `MANDO_MODE=local` (PowerShell: `$env:MANDO_MODE='local'`);
+no provider credentials are read or used to answer questions.
+For the indexed research pipeline, install `requirements.txt`, build the
+corpus/index as documented below, and set `MANDO_MODE=full`. A missing or
+corrupt research index makes `/ready` fail with 503 rather than quietly
+changing modes. Full mode optionally uses an independently credentialed STT,
+TTS and LLM provider; the answerability judge waits for a verdict and fails
+closed by default. The weaker async judge remains opt-in for research only.
+
+### Deploy and verify
+
+`docker compose up --build` serves the key-free local application on
+127.0.0.1:8000, as a non-root user. The full ML image is separate
+(`docker build -f Dockerfile.research -t mando-research .`); it needs a
+trusted prebuilt indexed corpus mounted at `/app/data/index` when running in
+full mode. Do not expose Qdrant, secrets, or the debug/benchmark endpoints to
+the internet. Public deployments need a TLS reverse proxy, request/concurrency
+limits, authentication for provider-backed calls, restricted CORS, and an
+operator-owned privacy policy explaining voice/provider data transfer.
+No public deployment or paid service is assumed.
+
+```powershell
+python -m pip install pytest==9.1.1 httpx==0.28.1
+$env:MANDO_MODE='local'
+python -m pytest tests/test_local_release.py tests/test_api_v1.py tests/test_frontend_ux.py -q
+```
+
+GET /ready returns 200 only when an evidence service is available.
+POST bodies and audio are bounded; default CORS permits only listed
+localhost origins. In full mode, source attribution and model-based grounding
+are imperfect; benchmark values below are historical research measurements,
+not claims about local mode or this release's live operating latency.
+
 ## Product answering and provenance
 
 MANDO keeps three answer origins separate. `corpus` means the normal
@@ -663,11 +726,7 @@ Node server) that talks only to the versioned public API described in
 `docs/api-v1.md`: `POST /api/text/query`, `POST /api/voice/query`,
 `GET /api/health`, `GET /api/config`. There is exactly one backend -- this
 FastAPI app is the only thing that answers those routes; nothing else needs
-to run. Or with Docker:
-
-```bash
-docker compose up --build
-```
+to run. The default Docker Compose file runs local mode; use Dockerfile.research and the prebuilt index for research mode.
 
 Tests:
 
@@ -700,7 +759,7 @@ ingestion/
   chunk.py           six chunking strategies
   index.py           offline index build
 evaluation/          see the table above
-tests/               390 tests, including product/provider regressions
+tests/               automated tests, including release, product and provider regressions
 frontend/index.html  the HHGoa/Mando UI -- self-contained (inline CSS/JS,
                      no build step), served by FastAPI at `/`. Text chat,
                      push-to-talk voice, language selector (auto/en/hi/mr/kok

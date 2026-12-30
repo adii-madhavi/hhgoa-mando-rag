@@ -25,12 +25,12 @@ Key design
 The key must identify "this question against this evidence", so a verdict is
 reused only when it is genuinely still applicable:
 
-    sha256( normalized_query | sorted(evidence doc_ids) | index_version )
+    sha256( normalized_query | ordered evidence doc_ids | index_version )
 
 * the query is normalised (casefold, collapse whitespace, strip punctuation)
   so trivial phrasing differences hit the same entry
-* evidence doc_ids are SORTED, because retrieval order may vary while the
-  evidence set is identical
+* evidence doc_ids retain order: judge supporting_indices refer to positions,
+  so a cache hit for reordered evidence could cite a different passage
 * index_version is included so rebuilding the index invalidates every verdict
   rather than silently serving judgements about passages that no longer exist
 
@@ -64,7 +64,7 @@ def verdict_key(query: str, evidence_ids: list[str],
                 index_version: str = "") -> str:
     payload = "|".join([
         normalize_query(query),
-        ",".join(sorted(str(i) for i in evidence_ids)),
+        ",".join(str(i) for i in evidence_ids),
         str(index_version),
     ])
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()

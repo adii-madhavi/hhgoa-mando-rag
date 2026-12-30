@@ -303,9 +303,9 @@ class TestVerdictCache:
         b = verdict_key("What is a corporation?", ["d1", "d2"], "v1")
         assert a == b
 
-    def test_key_ignores_evidence_order(self):
-        """Retrieval order may vary while the evidence set is identical."""
-        assert verdict_key("q", ["d2", "d1"], "v1") == \
+    def test_key_preserves_evidence_order(self):
+        """Cached supporting indices refer to the order shown to the judge."""
+        assert verdict_key("q", ["d2", "d1"], "v1") != \
                verdict_key("q", ["d1", "d2"], "v1")
 
     def test_key_normalises_query_phrasing(self):

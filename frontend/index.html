@@ -7,9 +7,6 @@
   <meta name="description" content="HHGoa — Multilingual Voice-Enabled AI & RAG Cultural Heritage Guide for Goa">
   <title>HHGoa — Discover Goa with Mando AI</title>
   
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700;800&family=Playfair+Display:ital,wght@0,600;0,700;1,400&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
   
   <style>
     /* ==========================================================================
@@ -1779,6 +1776,7 @@
                     <span>How it works ⚙️</span>
                   </button>
                 </div>
+                <div id="runtime-notice" style="font-size:11px;color:var(--text-muted);margin:4px 0" role="status">Checking knowledge availability...</div>
                 <div class="mando-state-desc" id="mando-state-label" role="status" aria-live="polite">
                   <span class="status-dot"></span>
                   <span>Ask me anything about Goa</span>
@@ -1800,7 +1798,7 @@
                   <span style="font-size:8px;">▼</span>
                 </button>
                 <label for="mobile-query-input" class="sr-only">Ask Mando a question about Goa</label>
-                <input type="text" id="mobile-query-input" class="composer-text-input" placeholder="Ask Mando anything about Goa..." aria-label="Ask Mando a question about Goa" onkeydown="if(event.key==='Enter') submitComposerQuery()">
+                <input type="text" id="mobile-query-input" maxlength="2000" class="composer-text-input" placeholder="Ask Mando anything about Goa..." aria-label="Ask Mando a question about Goa" onkeydown="if(event.key==='Enter') submitComposerQuery()">
                 <button class="composer-action-btn mic-btn-main" id="mobile-mic-btn" title="Voice Input" aria-label="Ask by voice" onclick="toggleVoiceRecording()">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12" y2="23"></line><line x1="8" y1="23" x2="16" y2="23"></line></svg>
                 </button>
@@ -2394,6 +2392,31 @@
      JAVASCRIPT LOGIC
      ========================================================================== -->
   <script>
+    let localKnowledgeMode = false;
+    let latestRequest = 0;
+    async function refreshCapabilities() {
+      const mic = document.getElementById('mobile-mic-btn');
+      const notice = document.getElementById('runtime-notice');
+      try {
+        const res = await fetch('/api/config', {cache: 'no-store'});
+        if (!res.ok) throw new Error('Unavailable');
+        const flags = (await res.json()).feature_flags || {};
+        localKnowledgeMode = !!flags.local_knowledge;
+        const kok = document.getElementById('lang-opt-kok');
+        if(kok && localKnowledgeMode) {kok.setAttribute('aria-disabled','true'); kok.title='Konkani needs full research mode'; kok.style.opacity='.55';}
+        if (mic) {
+          mic.disabled = !flags.speech_to_text;
+          mic.title = flags.speech_to_text ? 'Ask by voice' : 'Voice input requires a configured speech provider';
+        }
+        if (notice) notice.textContent = flags.local_knowledge
+          ? 'Local knowledge · 41 sourced Goa topics · English, Hindi, Marathi · typed questions; browser speech if installed'
+          : 'Research mode · retrieved corpus and Goa evidence';
+      } catch (_) {
+        if (mic) mic.disabled = true;
+        if (notice) notice.textContent = 'Service unavailable. Refresh after starting the backend.';
+      }
+    }
+    window.addEventListener('DOMContentLoaded', refreshCapabilities);
     // Escapes untrusted text (user queries, model answers, retrieved
     // evidence, saved answers, transcripts -- anything that ultimately came
     // from a user or the backend, never from a literal in this file) before
@@ -2679,7 +2702,7 @@
       const statusWarnings = [];
       const labels = {
         corpus: '📚 Corpus grounded',
-        goa_knowledge: '🌴 Verified Goa knowledge',
+        goa_knowledge: '🌴 Source-attributed Goa knowledge',
         external: '🌐 External knowledge'
       };
       if (!refused && labels[data.answer_origin]) {
@@ -2761,11 +2784,12 @@
     }
 
     async function executeQuery(query) {
+      const requestId = ++latestRequest;
       stopSpeech();
       setMandoState('thinking');
 
       const answerEl = document.getElementById('mando-answer-text');
-      answerEl.innerHTML = '<span style="color:var(--gold-primary);">Searching historical archives and verifying cultural sources...</span>';
+      answerEl.innerHTML = '<span style="color:var(--gold-primary);">Looking up evidence...</span>';
 
       try {
         const res = await fetch('/api/text/query', {
@@ -2776,9 +2800,11 @@
 
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
+        if(requestId !== latestRequest) return;
         renderBackendResponse(data, query);
 
       } catch (err) {
+        if(requestId !== latestRequest) return;
         console.warn('Text query failed:', err);
         setMandoState('error');
         answerEl.innerHTML = `<span style="color:#ef4444;">Apologies, I encountered an issue reaching Mando's archives. Please try asking again.</span>`;
@@ -2820,6 +2846,14 @@
     // including rendering nothing (an honest empty state) when the latest
     // response had zero sources. Never leaves an older answer's evidence
     // attached to a newer, sourceless response.
+    function sourceLink(url) {
+      try {
+        const parsed = new URL(url);
+        return parsed.protocol === 'https:'
+          ? '<a href="' + escapeHtml(parsed.href) + '" target="_blank" rel="noopener noreferrer" style="color:inherit;text-decoration:underline">Open source</a>'
+          : 'HHGoa evidence';
+      } catch (_) { return 'HHGoa evidence'; }
+    }
     function renderSourcesInSheet() {
       const container = document.getElementById('sheet-sources-content');
       if (!container) return;
@@ -2836,7 +2870,7 @@
       container.innerHTML = currentSources.map(s => `
         <div class="source-detail-card">
           <div class="source-detail-title">${escapeHtml(s.source_name || 'HHGoa corpus passage')}</div>
-          <div class="source-detail-origin">${s.source_url ? `🔗 ${escapeHtml(s.source_url)}` : '📚 HHGoa evidence'}</div>
+          <div class="source-detail-origin">${sourceLink(s.source_url)}</div>
           <div class="source-detail-text">${escapeHtml(s.text || '')}</div>
         </div>
       `).join('');
@@ -2912,9 +2946,10 @@
       // or silently speaking the wrong language.
       const targetLang = SPEECH_LANG_MAP[currentAnswerLang] || 'en-IN';
       speechUtterance.lang = targetLang;
-      const voices = window.speechSynthesis.getVoices();
+      const voices = window.speechSynthesis.getVoices().filter(v => !localKnowledgeMode || v.localService);
       const prefVoice = voices.find(v => v.lang === targetLang)
         || voices.find(v => v.lang.startsWith(targetLang.split('-')[0]));
+      if (!prefVoice && localKnowledgeMode) {toast('No installed local voice matches this language.'); return;}
       if (prefVoice) speechUtterance.voice = prefVoice;
 
       speechUtterance.onstart = () => setMandoSpeaking(true);
@@ -3013,6 +3048,8 @@
     }
 
     async function sendVoiceQuery(blob) {
+      const requestId = ++latestRequest;
+      if(blob.size > 10 * 1024 * 1024) {showVoiceError('Recording too large. Please try a shorter question.'); return;}
       const formData = new FormData();
       formData.append('audio', blob, 'recording.webm');
       formData.append('language', activeLanguage);
@@ -3027,16 +3064,19 @@
       } catch (err) {
         // Network failure -- never fabricate a transcript or fall back to an
         // unrelated question.
+        if(requestId !== latestRequest) return;
         showVoiceError("Couldn't reach Mando. Please check your connection and try again, or type your question.");
         return;
       }
 
+      if(requestId !== latestRequest) return;
       if (!res.ok) {
         showVoiceError("Couldn't process that recording. Please try again or type your question.");
         return;
       }
 
       const data = await res.json();
+      if(requestId !== latestRequest) return;
 
       // Real backend field is `transcript`, not `transcription`. Show it so
       // the user can see what Mando actually heard, then render the answer
@@ -3064,6 +3104,7 @@
     }
 
     function selectAppLanguage(code, label) {
+      if(localKnowledgeMode && code === 'kok') {toast('Konkani needs the full research mode.'); return;}
       activeLanguage = code;
       document.getElementById('active-lang-code').textContent = code.toUpperCase();
       document.querySelectorAll('.lang-opt-card').forEach(el => el.classList.remove('active'));

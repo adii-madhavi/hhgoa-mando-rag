@@ -393,10 +393,9 @@ class ExtractiveGenerator:
         from ingestion.chunk import split_sentences
 
         t0 = time.perf_counter()
-        sentences: list[str] = []
-        for text in evidence_texts[:self.max_passages]:
-            sentences.extend(split_sentences(text))
-        sentences = [s for s in sentences if len(s) > 25][:self.sentence_budget]
+        located = [(sentence, i) for i, text in enumerate(evidence_texts[:self.max_passages], 1)
+                   for sentence in split_sentences(text) if len(sentence) > 25][:self.sentence_budget]
+        sentences = [sentence for sentence, _ in located]
 
         if not sentences:
             return Generation(answer="", sufficient=False,
@@ -412,6 +411,6 @@ class ExtractiveGenerator:
         top = sorted(top)                      # keep original reading order
 
         answer = " ".join(sentences[int(i)] for i in top)
-        return Generation(answer=answer, sources_used=[1], sufficient=True,
+        return Generation(answer=answer, sources_used=list(dict.fromkeys(located[int(i)][1] for i in top)), sufficient=True,
                           latency_ms=(time.perf_counter() - t0) * 1000,
                           extractive=True)

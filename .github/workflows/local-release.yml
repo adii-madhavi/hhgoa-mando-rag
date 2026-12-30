@@ -1,0 +1,19 @@
+name: Local release checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  local:
+    runs-on: ubuntu-latest
+    env:
+      HF_HUB_OFFLINE: "1"
+      MANDO_MODE: local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: python -m pip install -r requirements-local.txt pytest==9.1.1 httpx==0.28.1
+      - run: python -m pytest tests/test_local_release.py tests/test_api_v1.py tests/test_frontend_ux.py -q

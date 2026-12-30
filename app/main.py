@@ -28,37 +28,45 @@ import logging
 import os
 import sys
 import time
+from pathlib import Path
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from app.retrieval.local_knowledge import LocalKnowledgePipeline
+from app.api.limits import RequestLimits
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app.config import CONFIG                              # noqa: E402
-from app.guardrails.answerability import AnswerabilityJudge  # noqa: E402
-from app.generation.external import ExternalLLMGenerator  # noqa: E402
-from app.pipeline import RAGPipeline                       # noqa: E402
-from app.retrieval.loader import load_index                # noqa: E402
-from app.retrieval.goa_knowledge import GoaKnowledgeBase   # noqa: E402
-from app.retrieval.reranker import (CrossEncoderReranker,  # noqa: E402
-                                    MMRReranker, NoOpReranker)
-from app.schemas import RAGRequest, RAGResponse            # noqa: E402
-from app.stt.sarvam import SarvamSTT                       # noqa: E402
-from app.stt.elevenlabs import ElevenLabsSTT               # noqa: E402
-from app.tts.sarvam_tts import SarvamTTS                   # noqa: E402
+from app.schemas import RAGRequest, RAGResponse
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)s %(name)s %(message)s")
 log = logging.getLogger("mando.api")
 
-app = FastAPI(title="MANDO", version="0.1.0",
-              description="Voice-enabled multilingual RAG (en/hi/mr)")
+@asynccontextmanager
+async def lifespan(app):
+    startup()
+    try:
+        yield
+    finally:
+        shutdown()
 
+
+app = FastAPI(title="MANDO", version="1.0.0", lifespan=lifespan,
+              description="Source-attributed multilingual Goa guide and RAG research platform")
+
+app.add_middleware(RequestLimits)
 app.add_middleware(
-    CORSMiddleware, allow_origins=["*"], allow_methods=["*"],
-    allow_headers=["*"])
+    CORSMiddleware,
+    allow_origins=[origin.strip() for origin in os.getenv(
+        "MANDO_ALLOWED_ORIGINS",
+        "http://localhost:3000,http://localhost:8000,http://127.0.0.1:8000"
+    ).split(",") if origin.strip()],
+    allow_methods=["GET", "POST"], allow_headers=["Content-Type", "Accept"])
 
 # Public v1 API -- the boundary a separately-developed frontend consumes.
 # Deferred import: app.api.v1.* modules import STATE from this module
@@ -71,6 +79,7 @@ STATE: dict = {"pipeline": None, "manifest": None, "error": None}
 
 
 def _build_reranker(embedder, dense_matrix=None):
+    from app.retrieval.reranker import CrossEncoderReranker, MMRReranker, NoOpReranker
     if CONFIG.reranker == "cross-encoder":
         return CrossEncoderReranker()
     if CONFIG.reranker == "none":
@@ -80,6 +89,8 @@ def _build_reranker(embedder, dense_matrix=None):
 
 
 def _build_stt():
+    from app.stt.sarvam import SarvamSTT
+    from app.stt.elevenlabs import ElevenLabsSTT
     if not CONFIG.has_stt:
         return None
     if CONFIG.stt_provider == "elevenlabs":
@@ -90,15 +101,36 @@ def _build_stt():
         CONFIG.sarvam_api_key, timeout_s=CONFIG.timeout_stt_ms / 1000)
 
 
-@app.on_event("startup")
 def startup() -> None:
+    STATE.update(pipeline=None, manifest=None, error=None)
+    mode = os.getenv("MANDO_MODE", "auto").lower()
+    if mode not in {"auto", "local", "full"}:
+        STATE["error"] = "Invalid runtime mode"
+        log.error("MANDO_MODE must be auto, local or full")
+        return
+    if mode == "local" or (mode == "auto" and not
+            (Path(CONFIG.index_dir) / "manifest.json").is_file()):
+        try:
+            STATE["pipeline"] = LocalKnowledgePipeline()
+            STATE["manifest"] = {"mode": "local", "n_chunks": len(STATE["pipeline"].passages)}
+            log.info("Local knowledge mode loaded; no provider calls or research metrics")
+        except Exception:
+            STATE["error"] = "Local evidence failed to load"
+            log.exception("Local knowledge startup failed")
+        return
     missing = CONFIG.missing_credentials()
     if missing:
         log.warning("starting with missing credentials: %s", missing)
 
     try:
+        from app.guardrails.answerability import AnswerabilityJudge
+        from app.generation.external import ExternalLLMGenerator
+        from app.pipeline import RAGPipeline
+        from app.retrieval.loader import load_index
+        from app.retrieval.goa_knowledge import GoaKnowledgeBase
+        from app.tts.sarvam_tts import SarvamTTS
         t0 = time.perf_counter()
-        loaded = load_index(CONFIG.index_dir, rrf_k=CONFIG.rrf_k)
+        loaded = load_index(CONFIG.index_dir, build_bm25=CONFIG.use_bm25, rrf_k=CONFIG.rrf_k)
         stt = _build_stt()
         tts = (SarvamTTS(CONFIG.sarvam_api_key)
                if CONFIG.has_sarvam_tts else None)
@@ -117,7 +149,7 @@ def startup() -> None:
         # voice_loop_benchmark.py) constructs its OWN RAGPipeline with the
         # judge attached, which is why this gap went unnoticed: the numbers
         # in EXPERIMENTS.md are real, but they were never running here.
-        judge = AnswerabilityJudge(timeout_s=8.0) if CONFIG.has_llm else None
+        judge = AnswerabilityJudge(timeout_s=8.0, fail_closed=True) if CONFIG.has_llm else None
         goa_knowledge = GoaKnowledgeBase(loaded.embedder)
         STATE["pipeline"] = RAGPipeline(
             retriever=loaded.retriever, embedder=loaded.embedder,
@@ -125,7 +157,7 @@ def startup() -> None:
                                      loaded.retriever.matrix),
             config=CONFIG, stt=stt, tts=tts,
             dense_matrix=loaded.retriever.matrix,
-            judge=judge, judge_mode="async",
+            judge=judge, judge_mode=os.getenv("MANDO_JUDGE_MODE", "sync"),
             index_version=str(loaded.manifest.get("n_chunks", "")),
             goa_knowledge=goa_knowledge,
             external_generator=external)
@@ -136,17 +168,22 @@ def startup() -> None:
     except Exception as exc:
         # Start anyway so /health can explain what is wrong, rather than the
         # container crash-looping with the reason buried in logs.
-        STATE["error"] = str(exc)
-        log.error("startup failed: %s", exc)
+        STATE["error"] = "Research index failed to load"
+        log.exception("startup failed")
 
 
-@app.on_event("shutdown")
 def shutdown() -> None:
     """Cleanly close the judge's background thread pool, now that
     startup() actually creates one (see the judge= fix above)."""
     pipeline = STATE.get("pipeline")
     if pipeline is not None:
         pipeline.shutdown(wait=False)
+
+
+@app.get("/ready")
+def ready():
+    ok = STATE["pipeline"] is not None
+    return JSONResponse(status_code=200 if ok else 503, content={"ok": ok})
 
 
 @app.get("/health")
@@ -157,10 +194,10 @@ def health() -> dict:
         "index": STATE["manifest"],
         "missing_credentials": CONFIG.missing_credentials(),
         "capabilities": {
-            "speech_to_text": CONFIG.has_stt,
-            "text_to_speech": CONFIG.has_sarvam_tts,
-            "llm_generation": CONFIG.has_llm,
-            "external_generation": CONFIG.has_external_llm,
+            "speech_to_text": bool(STATE["pipeline"] and STATE["pipeline"].stt),
+            "text_to_speech": bool(STATE["pipeline"] and STATE["pipeline"].tts),
+            "llm_generation": bool(STATE["pipeline"] and getattr(STATE["pipeline"].generator, "available", False)),
+            "external_generation": bool(STATE["pipeline"] and getattr(STATE["pipeline"], "external_generator", None)),
             "extractive_fallback": True,
         },
         "languages": ["en", "hi", "mr"],
@@ -189,7 +226,7 @@ def _run(request: RAGRequest) -> RAGResponse:
     if pipeline is None:
         raise HTTPException(
             status_code=503,
-            detail=f"index not loaded: {STATE['error'] or 'unknown'}")
+            detail="Evidence service unavailable")
     return pipeline.run(request)
 
 

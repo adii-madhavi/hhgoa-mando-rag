@@ -33,7 +33,7 @@ def _sources(resp: RAGResponse, limit: int = 5) -> list[SourceItem]:
     out = []
     for e in evidence[:limit]:
         score = e.rerank_score if e.rerank_score is not None else (
-            e.dense_score if e.dense_score is not None else 0.0)
+            e.dense_score if e.dense_score is not None else (e.fused_score or 0.0))
         # Clamp: cosine/rerank scores are not guaranteed to sit in [0, 1]
         # (E10/E15 measured e5 cosine as high as ~0.94), and the public field
         # is documented as a 0-1 relevance number.
@@ -93,5 +93,5 @@ def to_voice_response(resp: RAGResponse, session_id: str | None,
         transcript=resp.transcript or "",
         audio_base64=resp.audio_base64,
         audio_stream_url=None,   # not yet implemented; see schemas.py docstring
-        audio_unavailable_reason=resp.audio_unavailable_reason,
+        audio_unavailable_reason=("Speech output unavailable for this request." if resp.audio_unavailable_reason else None),
     )

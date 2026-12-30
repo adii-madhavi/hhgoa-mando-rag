@@ -343,7 +343,7 @@ class TestCORS:
             "/api/text/query",
             headers={"Origin": "http://localhost:3000",
                      "Access-Control-Request-Method": "POST"})
-        assert r.headers.get("access-control-allow-origin") == "*"
+        assert r.headers.get("access-control-allow-origin") == "http://localhost:3000"
 
 
 # --------------------------------------------------------------------------

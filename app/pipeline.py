@@ -50,7 +50,7 @@ from app.generation.persona import refusal_text_with_locale
 from app.guardrails.answerability import AnswerabilityJudge
 from app.guardrails.verdict_cache import VerdictCache, verdict_key
 from app.guardrails.grounding import verify_grounding
-from app.guardrails.input import check_input
+from app.guardrails.input import check_input, contains_prompt_injection
 from app.guardrails.relevance import assess_evidence
 from app.language import detect_language, resolve_language
 from app.schemas import (Evidence, Lang, Latency, RAGRequest, RAGResponse,
@@ -378,7 +378,7 @@ class RAGPipeline:
 
         # 8. evidence sufficiency. MSMARCO-XI and product knowledge remain
         # separate indexes and are classified before generation.
-        corpus_candidates = candidates
+        corpus_candidates = [c for c in candidates if not contains_prompt_injection(c.context)]
         with Timer(lat, Stage.evidence_check):
             decision = assess_evidence(corpus_candidates,
                                        self.evidence_thresholds)
@@ -487,7 +487,7 @@ class RAGPipeline:
                 # the answer, which is a stronger grounding constraint than
                 # "the top k by cosine".
                 cited = [candidates[i] for i in verdict.supporting_indices
-                         if i < len(candidates)]
+                         if 0 <= i < len(candidates)]
                 if cited:
                     candidates = cited
                     evidence_texts = [c.context for c in candidates]

@@ -1,0 +1,13 @@
+.git
+.env
+.venv
+**/__pycache__
+.pytest_cache
+data/raw
+data/processed
+data/index
+data/qdrant
+*.parquet
+*.npy
+.venv-release/
+.model-cache/

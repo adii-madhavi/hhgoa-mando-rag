@@ -1,0 +1,7 @@
+# Key-free local runtime; full research dependencies remain in requirements.txt.
+fastapi==0.141.1
+python-multipart==0.0.32
+uvicorn==0.52.3
+pydantic==2.13.4
+regex==2026.7.19
+python-dotenv==1.2.3

@@ -14,3 +14,5 @@ data/*.json
 .DS_Store
 COMMITMSG.tmp
 CM.tmp
+.model-cache/
+.venv-release/

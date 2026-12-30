@@ -40,7 +40,7 @@ def _pipeline():
     if pipeline is None:
         raise HTTPException(
             status_code=503,
-            detail=f"index not loaded: {STATE.get('error') or 'unknown'}")
+            detail="Evidence service unavailable")
     return pipeline
 
 
@@ -86,9 +86,9 @@ def text_query(body: TextQueryRequest, request: Request):
             "text", body.answer_mode, internal.latency.total_rag_ms)
     else:
         runtime = RUNTIME_LATENCIES.snapshot("text", body.answer_mode)
-    payload = to_text_response(internal, body.session_id, runtime=runtime)
-
     accept = request.headers.get("accept", "")
+    payload = to_text_response(internal, body.session_id,
+                               streamed="text/event-stream" in accept, runtime=runtime)
     if "text/event-stream" in accept:
         return StreamingResponse(_stream_body(payload),
                                  media_type="text/event-stream")
